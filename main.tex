@@ -1,0 +1,1380 @@
+% For a clean pdfLaTeX build, use the three passes in README.md.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1.06in,top=0.94in,bottom=1.02in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,array,booktabs,graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\paperkeywords}{Constraint~propagation, monotone~circuits, parameterized~algorithms, priority~orders, witness~recovery}
+\hypersetup{pdfkeywords={\paperkeywords},pdftitle={Recovering a Common Priority Order from Partial Arbiter Observations},
+  pdfauthor={Jiajun Xie},pdfsubject={This preprint has not been peer reviewed. Constraint algorithms and circuit verification}}
+\ifdefined\pdfinfoomitdate\pdfinfoomitdate=1\fi
+\ifdefined\pdftrailerid\pdftrailerid{}\fi
+\ifdefined\pdfsuppressptexinfo\pdfsuppressptexinfo=15\fi
+\captionsetup{font=small,labelfont=bf,labelsep=period}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\word}{\mathsf{word}}
+\newcommand{\poly}{\operatorname{poly}}
+\input{measurements}
+\setlength{\parindent}{1.1em}
+\setlength{\emergencystretch}{1.25em}
+\raggedbottom
+\clubpenalty=10000
+\brokenpenalty=10000
+\renewcommand{\floatpagefraction}{.80}
+\title{\bfseries Recovering a Common Priority Order\\from Partial Arbiter Observations}
+\author{Jiajun Xie\\[3pt]
+  \small\href{mailto:2375616673@qq.com}{2375616673@qq.com}\quad
+  \href{https://orcid.org/0009-0003-9115-3175}{ORCID 0009-0003-9115-3175}}
+\date{%
+  \setlength{\fboxsep}{6pt}\setlength{\fboxrule}{0.8pt}%
+  \fcolorbox{black!75}{black!5}{%
+    \fontsize{16}{19}\selectfont\sffamily\bfseries\strut This preprint has not been peer reviewed.}%
+}
+\begin{document}
+\maketitle
+\begin{abstract}
+Each bank returns the payload of its first or last enabled request in the
+shared priority order, or zero if no request in that bank is enabled. A partial observation is feasible when one enable assignment and one
+priority order explain all observed bits and satisfy every guard. We compile
+the banks into a reusable monotone Boolean circuit for arbitrary port domains.
+In each shared-enable branch we search subsets of the intersection of two
+precomputed covers, one for early suppliers and one for late suppliers.
+Forward and reverse closures identify gaps in a chosen core order. We prove that
+all omitted requests can be inserted together along every accepting path,
+preserving its core order even when different prefixes reach the same subset. For description length \(M\),
+\(b\) shared enables and maximum
+two-sided core size \(k\), both construction time and circuit size are
+\(2^{b+k}\poly(M)\). A concrete execution follows when each order is realizable at
+the chosen enables and its tags can be written efficiently. Standard prefix extension on the index enumerates each projected word once.
+Known clique bounds give instances requiring exponential monotone circuit
+size in \(b\) at \(k=0\), and in \(k\) at \(b=0\). In exhaustive
+simulations of two four-input designs, a table of visible
+words used fewer decision wires on both sorter views. The index used
+fewer wires on the maximum tree.
+\end{abstract}
+
+\noindent\hspace*{\leftmargini}%
+\begin{minipage}{\dimexpr\textwidth-2\leftmargini\relax}
+\small\raggedright\textbf{Keywords}\enspace\paperkeywords
+\end{minipage}\par
+
+\section{Partial observations of a priority order}\label{sec:opening}
+
+Suppose that four requests \(A,B,C,H\) have distinct places in a hidden
+priority order. Every entry in this example is permanently enabled.
+Two arbiters inspect \(A,B,H\). One tests whether the earliest request
+belongs to \(\{A,B\}\), the other whether the latest does. The guards
+require both bits to be 1.
+Two more arbiters inspect \(A,B,C\) and each reports one bit, indicating
+whether \(C\) won. The observed bits are \(0\) for earliest and \(1\) for
+latest. Which executions could have produced this record?
+
+The second pair puts \(C\) after \(A\) and \(B\). The first puts \(H\) strictly
+between them, a betweenness constraint~\cite{opatrny}. Exactly two orders remain
+(Figure~\ref{fig:orders}), and either path can append \(C\) at \(\{A,B\}\). To
+recover the execution in which \(B\) came first,
+the search must put \(H\) after \(B\) and before \(A\). The set
+\(\{A,B\}\) alone does not record which request preceded \(H\).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,
+  state/.style={draw=black!55,rounded corners=2pt,inner xsep=5pt,
+                inner ysep=3pt,fill=black!3,font=\small},
+  edge/.style={->,semithick,draw=black!75}]
+  \node[state] (empty) at (0,0) {\(\varnothing\)};
+  \node[state] (a) at (1.75,.47) {\(\{A\}\)};
+  \node[state] (b) at (1.75,-.47) {\(\{B\}\)};
+  \node[state] (ab) at (3.65,0) {\(\{A,B\}\)};
+  \node[state] (abc) at (6.35,0) {\(\{A,B,C\}\)};
+  \draw[edge] (empty) -- (a); \draw[edge] (empty) -- (b);
+  \draw[edge] (a) -- (ab); \draw[edge] (b) -- (ab);
+  \draw[edge] (ab) -- node[above=1pt,font=\scriptsize]{\(+C\)} (abc);
+  \node[align=left,anchor=west,font=\small] at (7.85,0)
+    {\(\displaystyle A\prec\boldsymbol{H}\prec B\prec C\)\\[3pt]
+     \(\displaystyle B\prec\boldsymbol{H}\prec A\prec C\)};
+\end{tikzpicture}
+\caption{For the observation \((0,1)\), both paths append \(C\) at
+\(\{A,B\}\). In the recovered orders at right, \(H\) follows whichever
+of \(A,B\) came first.}
+\label{fig:orders}
+\end{figure}
+
+The difficulty is deciding which prefixes can share that work when many
+requests have been omitted. A one-sided precedence constraint can be discharged as soon as an eligible
+predecessor appears~\cite{andor}. With activities and acceptable payloads fixed,
+a first bank with at least one active request compares the indicator vectors of acceptable and
+unacceptable active requests lexicographically. Constraint demotion~\cite[Sec.~3]{eisner}
+or zero-error cue ordering~\cite[Thm.~9]{schmitt} finds a common coordinate
+order that makes the acceptable vector larger in every comparison, if one exists. A subset dynamic program can also check both sides of a
+new request if its state includes \emph{every} placed request
+\cite{semiring}. In each shared-enable branch we choose separate covers of the early and late
+suppliers before any query. Their intersection is the core. The covers may be
+conservative, and the bound uses the size of the chosen core. For a fixed query,
+every accepting path through these subsets extends to a full order that preserves
+the core sequence on that path.
+The same compiled index must support a register-transfer-level (RTL) trace
+that reveals one bit of a winner and another query that leaves the
+enabling inputs unspecified.
+The \hyperref[sec:ai-use]{acknowledgment} describes the use of Codex~\cite{codex} and ChatGPT Work in this study.
+
+\subsection{Banks, guards and visible ports}
+
+The input is an explicit family of \emph{banks} on a finite request set \(V\),
+where \(n=|V|\). Each bank lists distinct request identifiers, their constant
+bit-string payloads, and an enable for each entry. An entry is always on or
+is controlled by a Boolean physical input. The same input may control several
+entries. Let \(A_j(x)\) be the active request set of bank \(j\) at
+input \(x\). The hidden strict order \(\pi\) applies to every bank.
+The direction of bank \(j\) selects either \(\min_\pi A_j(x)\) or
+\(\max_\pi A_j(x)\), whose payload drives all its output bits.
+If \(A_j(x)\) is empty, these bits are zero. A guard fixes the value
+of a specified output bit.
+An observation port reads a physical enable or a selected output bit.
+A bit may have several public names.
+
+The banks, guard values and port map remain fixed. Their explicit description,
+including the requests, pins and payloads, has length \(M\). A query supplies
+a set \(D_i\subseteq\{0,1\}\) for each public port \(i\).
+Both permission bits \(d_{i,0},d_{i,1}\) are independent, so a query can
+express an empty domain. For the vector of visible bits \(\word(x,\pi)\)
+and guard conjunction \(\Gamma(x,\pi)\), the desired function is
+\begin{equation}\label{eq:spec}
+ F(D)=\bigvee_{x,\pi}
+  \left(\Gamma(x,\pi)\ \land\ \bigwedge_i d_{i,\word_i(x,\pi)}\right).
+\end{equation}
+The function \(F\) tests consistency of the visible-word relation~\cite[Def.~2]{checker} by
+accepting a domain vector exactly when some feasible word takes an allowed value at every port.
+Once compiled, the decision circuit for \(F\) can be evaluated in time linear in its size
+(Section~\ref{sec:pins}). Here a single pair
+\((x,\pi)\) supplies every coordinate of the word. Thus two bits of one output
+must match one payload, and two banks must agree on every enable they share.
+Adding a permission preserves any execution already admitted. The compiler
+below represents this monotonicity with AND and OR gates and constants.
+
+The abstract input permits every order at each fixed \(x\).
+For a physical circuit we require its observed behavior to have the bank
+semantics above. We also require that for \emph{each} \(x\) and \emph{each}
+\(\pi\) there are hidden tags inducing \(\pi\) at that \(x\).
+A polynomial-time procedure for writing those tags gives a physical
+certificate. For example, suppose the tags can be written independently at the chosen
+enables from a common ordered alphabet of at least \(n\) values.
+Assign the \(i\)th value to the request of rank \(i\), reversing the scale
+for a maximum-priority convention. The Boolean prototype compares (tag, request
+identifier) pairs, which also gives a strict order for tag assignments
+containing ties.
+
+A two-request device may realize both orders even if each fixed \(x\) permits only one.
+Let a first bank return 1 exactly when \(A\) wins, let its enable be \(x\),
+and keep \(B\) on. Suppose the hardware gives \(A\) precedence over \(B\)
+exactly when \(x=0\). The two possible orders each occur on the device.
+The output is always 0 because \(A\) is disabled in one case and loses in
+the other. Equation~\eqref{eq:spec} with freely chosen orders accepts
+the query for 1. Models with enable-dependent ranks therefore need a
+separate realization argument before a recovered order can serve as a trace.
+
+\section{Insertion gaps in a fixed core order}\label{sec:gaps}
+
+Fix the port domains and the shared enable values. In a first bank, an
+active entry with a compatible payload can prevent a later, incompatible
+entry from winning. We call it an early supplier for that entry. A last
+bank uses a late supplier in the same way. We first solve the order
+problem for these two kinds of requirement. Section~\ref{sec:pins} derives
+the requirements from the circuit for all queries at once.
+
+For each request \(v\), let \(p_v(S)\) mean that the requests in \(S\) supply
+all the early evidence needed by \(v\), and \(q_v(S)\) the corresponding
+late evidence. The predicates grow monotonically with \(S\) and with the
+port permissions. An order satisfies \(v\) if \(p_v\) holds of its strict
+predecessors and \(q_v\) holds of its strict successors.
+Once the domains and shared enables are fixed, a first-bank wait that still
+needs a supplier for \(v\) requires an eligible \(u\) before \(v\). A
+last-bank wait requires one after \(v\). Chen credits De Fazio and Whitney
+for the precedence rules and uses predecessor and successor alternatives to
+search for complete assembly sequences of a fixed instance~\cite[Secs.~2.1 and~3--4]{chen}.
+Here a path orders only the core, and all omitted requests must fit into a
+single extension of that path. Ranking earlier requests higher
+makes these upper- and lower-contour-set restrictions on \(v\),
+respectively~\cite[Def.~4]{contour}.
+Let \(r(u)\) denote the position of request \(u\) in the order.
+For a nonempty set \(S\) of eligible suppliers, an early wait requires \(r(v)\ge 1+\min_{u\in
+S}r(u)\), and a late wait requires \(r(v)\le \max_{u\in S}r(u)-1\).
+These are the multi-head and multi-tail hyperarcs, respectively, of Comin, Posenato and Rizzi
+with all weights set to \(-1\)~\cite[Def.~2 in the author version]{hytn}. Let \(W_p,W_q\)
+be static sets covering, respectively, every request these predicates can
+use as a supplier. Split \(V\) into
+\[
+ K=W_p\cap W_q,\qquad L=V\setminus W_q,\qquad R=W_q\setminus W_p.
+\]
+Write \(s=|K|\). A request in \(L\) may still \emph{need} a late supplier
+from \(K\cup R\). In Figure~\ref{fig:orders}, \(H\) belongs to \(L\).
+The guarded banks exclude it as a supplier in either direction. The two
+banks whose bits are public make \(A,B,C\) potential suppliers on both sides
+before the query arrives.
+
+For \(T\subseteq K\), start with no members of \(L\) and repeatedly add
+every \(l\) whose \(p_l\) holds on \(T\) and the members added in earlier
+rounds. Call the resulting set \(E(T)\). Compute \(J(U)\subseteq R\) from
+\(U\subseteq K\) by the same rule with \(q_r\), working backwards.
+The forward closure applies the one-sided waiting procedure of Möhring, Skutella and
+Stork~\cite[Alg.~1 and Cor.~4.4]{andor}, and the backward closure applies it in reverse.
+Büsing, Draeger and Mathwieser give the corresponding feasibility procedure for positive
+Boolean precedence formulas~\cite[Sec.~2]{schedule}.
+At most \(n\) rounds suffice in either direction. Recording a request's
+first round gives a legal insertion sequence, with arbitrary order within
+a round.
+To find the available steps in a projected antimatroid order, Berendsohn repeatedly places
+available omitted elements before the first retained step and after each retained
+step~\cite[Secs.~2 and~5.2]{antitrace}.
+If the one-sided system admits a feasible order of all its elements, this procedure extends
+every feasible projected order of the retained set to a full order that preserves its sequence. The two effective tests for any target are
+\begin{equation}\label{eq:effective}
+ P_v(T)=p_v\bigl(T\cup E(T)\bigr),\qquad
+ Q_v(U)=q_v\bigl(U\cup J(U)\bigr).
+\end{equation}
+With port permissions fixed, enlarging a seed preserves every member
+of its closure and can admit further requests. Any effective test that
+held for the smaller seed still holds.
+
+Prescribe a core order \(a_1,\ldots,a_s\), let \(T_i=\{a_1,\ldots,a_i\}\)
+and \(U_i=K\setminus T_i\). Gap \(i\) is after these \(i\) core requests
+and before the other \(s-i\). At any gap a peripheral request \(v\) has
+a left and a right test given by
+\begin{equation}\label{eq:twotests}
+\begin{array}{c|cc}
+ v & \lambda_v(T_i) & \rho_v(U_i)\\ \hline
+ l\in L & [l\in E(T_i)] & Q_l(U_i)\\
+ r\in R & P_r(T_i) & [r\in J(U_i)] .
+\end{array}
+\end{equation}
+As the gap moves to the right, \(\lambda_v\) becomes easier and \(\rho_v\)
+becomes harder. This observation turns a choice over all gaps into a test
+on each transition.
+
+\begin{lemma}[Gap feasibility]\label{lem:cross}
+A peripheral request \(v\) has a gap where both tests hold exactly when
+\(\lambda_v(K)\land\rho_v(K)\) holds and every transition across \(a_{i+1}\)
+passes
+\begin{equation}\label{eq:cross}
+             \lambda_v(T_i)\ \lor\ \rho_v(U_{i+1}),\qquad 0\le i<s .
+\end{equation}
+\end{lemma}
+\begin{proof}
+The left test holds on a final interval of gaps and is easiest at \(T_s=K\).
+The right test holds on an initial interval and is easiest at \(U_0=K\).
+The endpoint checks ensure that both intervals are nonempty.
+If a gap \(j\) belongs to both, then a cut \(i\ge j\) passes its left
+test, while a cut \(i<j\) passes its right test. Conversely, let \(j\) be
+the earliest gap passing the left test. For \(j>0\) the cut just before
+\(j\) forces \(\rho_v(U_j)\). For \(j=0\), the right-hand test holds at
+gap zero by \(\rho_v(K)\). With no core requests there is one
+gap, tested by the two endpoints.
+\end{proof}
+
+A request may occupy the same gap as one of its suppliers.
+
+\begin{theorem}[Simultaneous insertion]\label{thm:insert}
+All peripheral requests can be inserted into a prescribed core order,
+preserving that order and satisfying every \(p_v,q_v\) simultaneously,
+if and only if the following conditions hold. At each core request
+\(a_{i+1}\), both \(P_{a_{i+1}}(T_i)\) and
+\(Q_{a_{i+1}}(U_{i+1})\) hold. Each request outside the core passes
+the endpoint and crossing tests of Lemma~\ref{lem:cross}.
+\end{theorem}
+\begin{proof}
+Take a satisfying order and scan it up to the end of gap \(i\).
+Every member of \(L\) encountered so far belongs to \(E(T_i)\).
+For each such \(l\), the core requests strictly before \(l\) lie in \(T_i\)
+and, together with the earlier members of \(L\), satisfy \(p_l\). Induction along the scan and closure under the addition
+rule give the claim. A scan from the opposite end places every member
+of \(R\) encountered down to the start of gap \(i\) in \(J(U_i)\).
+Each peripheral request therefore passes both tests at its actual gap,
+and each core request passes the two tests on its strict sides.
+
+For the converse, put each \(l\in L\) at the \emph{first} gap
+\(\alpha_l\) admitting it to \(E(T_i)\). Put each \(r\in R\) at the
+\emph{last} gap \(\beta_r\) retaining it in \(J(U_i)\). Both choices
+exist. If \(\alpha_l>0\), the left test failed at gap \(\alpha_l-1\), so
+the crossing into gap \(\alpha_l\) forces \(Q_l(U_{\alpha_l})\).
+If \(\beta_r<s\), the right test fails at gap \(\beta_r+1\), so the
+crossing out of gap \(\beta_r\) forces \(P_r(T_{\beta_r})\).
+For \(\alpha_l=0\) or \(\beta_r=s\), the respective endpoint test supplies
+the same fact.
+
+In gap \(i\), list the assigned \(L\)-requests in order of entry into
+\(E(T_i)\), followed by the assigned \(R\)-requests in reverse order of
+entry into \(J(U_i)\). The seeds \(T_i\) precede the first list. Its early
+suppliers from previous closure rounds are already in this gap or an earlier one.
+The reverse argument supplies the late witnesses for the second list.
+As \(i\) increases, \(E(T_i)\) grows and \(J(U_i)\) shrinks. By the
+choice of first and last gaps,
+\begin{equation}\label{eq:gap-sets}
+ E(T_i)=\{l\in L:\alpha_l\le i\},\qquad
+ J(U_i)=\{r\in R:\beta_r\ge i\}.
+\end{equation}
+Every member of \(J(U_i)\) therefore lies strictly after the first list,
+and every member of \(E(T_i)\) strictly before the second. Together with
+the core seeds, these are the suppliers for \(Q_l\) and \(P_r\) at the
+chosen gaps. For \(i<s\), all of \(T_i\cup E(T_i)\)
+lies to the left of \(a_{i+1}\) and all of \(U_{i+1}\cup J(U_{i+1})\) to its right.
+This satisfies the two tests for \(a_{i+1}\) and completes the order.
+\end{proof}
+
+For \(A,B,C\) in Figure~\ref{fig:orders}, the left test of \(H\) becomes
+true once \(A\) or \(B\) has appeared. Its right test stays true as long
+as one of them remains. The only possible gap is the one following the
+first of these two requests. Changing their order changes the actual
+supplier of \(H\) without changing the test on the edge that appends \(C\).
+
+The individual crossing tests can also rule out an order that both
+one-sided closures admit. Keep just two active requests \(A,H\), and
+require \(A\) to win both a first and a last bank on this pair.
+With \(A\) as a seed, \(H\) can meet either obligation considered alone.
+At the crossing of \(A\), however, both remaining seeds are empty.
+The left test fails because \(H\) needs \(A\) before it. The right
+test fails because \(H\) also needs \(A\) after it.
+
+\section{The monotone domain index}\label{sec:pins}
+
+We now construct \(p,q\) as circuits on the permission bits. Only banks
+with a visible output or a guard can constrain the answer. Count uses of
+each physical enable among the entries of these banks. Let \(b\) be the
+number used at least twice, including repeated uses in a single bank.
+Enumerate the \(2^b\) assignments to these enables. Within each branch
+all occurrences of one such pin see its chosen value. A hidden enable
+has both values available. For a public enable with several aliases,
+the permission for a value is the conjunction of its permissions at
+every alias. Each physical input must admit at least one value even if
+it controls no relevant entry.
+
+\subsection{Payload compatibility and private enables}
+
+Write \(v\in j\) when bank \(j\) contains request \(v\).
+In bank \(j\), write \(m_{jv}\) for the compatibility of the entire
+payload carried by request \(v\). Conjoin the guard tests with the
+permissions for the payload bits at every read port.
+Use the same test on the all-zero payload to obtain \(m_j^0\).
+Let \(o_{jv}\) and \(f_{jv}\) be permission to turn the entry on and off,
+respectively. For an always-active entry these are \(1,0\). A shared
+enable that has been fixed contributes constants, with its chosen
+permission checked separately at the branch. Set
+\begin{align}
+ g_{jv} &= o_{jv}\land m_{jv},\qquad
+ e_{jv} = f_{jv}\lor m_{jv},\label{eq:entry}\\
+ B_j &= \bigvee_{v\in j}g_{jv}\ \lor\
+        \left(m_j^0\land\bigwedge_{v\in j} f_{jv}\right).
+        \label{eq:bank}
+\end{align}
+The branch condition \(B\) conjoins the \(B_j\), the chosen shared-pin
+permissions, all port nonemptiness tests and all input-alias intersection
+nonemptiness tests. In particular, an empty bank has exactly the test
+\(m_j^0\).
+
+For a target \(v\) and its strict predecessor set \(S\), each first bank
+containing \(v\) contributes the clause
+\begin{equation}\label{eq:wait}
+ e_{jv}\ \lor\ \bigvee_{w\in S\cap j}g_{jw}.
+\end{equation}
+Define \(p_v(S)\) as the conjunction of these clauses. Define \(q_v(S)\)
+the same way over last banks, now taking \(S\) from the strict successors.
+An empty conjunction imposes no obligation.
+
+\begin{lemma}[Private enable assignments]\label{lem:private}
+For fixed domains and one shared-enable branch, a prescribed total
+order extends to an accepted execution exactly when \(B\) holds and
+the order satisfies every predicate in~\eqref{eq:wait} in its declared
+direction.
+\end{lemma}
+\begin{proof}
+Choose the forced value of each remaining relevant input whenever its
+domain is a singleton. If it admits either value, switch its entry on
+exactly when the payload matches. The input is private to this entry
+among the relevant banks. Starting from a feasible assignment, opening
+a matching entry preserves a matching winner or replaces it with another.
+Closing a mismatching entry keeps every previously winning matching entry.
+An empty bank that acquires an active entry in this process also produces
+a permitted payload. Thus this choice preserves feasibility for the
+given order.
+
+Under this choice \(g_{jv}\) marks exactly the active matching entries.
+The only active mismatches are forced on, for which \(e_{jv}=0\).
+If such an entry wins a first bank, it has no matching predecessor.
+Conversely, if every forced mismatch has an earlier active match, the first
+active entry must match. The last-bank argument reads from the other end.
+With no active match, \(B_j\) requires that all entries can be off and that
+the zero output matches. The prescribed enable choice attains that case.
+The branch permissions account for the remaining exposed pins.
+\end{proof}
+
+The sets \(W_p,W_q\) must be chosen \emph{before} any query is known.
+One reproducible rule discards branch-disabled entries, and keeps only
+\(B_j\) if all remaining match expressions in a bank are syntactically
+identical. Given \(B_j\), any active winner under the private-enable
+choice then matches, or the bank is empty with a permitted default. For each other bank collect in its direction
+all requests whose \(g_{jv}\) does not simplify to constant zero. This
+covers all possible suppliers of~\eqref{eq:wait}. Taking supersets also
+works, with the size bound evaluated at the resulting core size. Define
+\(k=\max_{\text{branches}} |W_p\cap W_q|\).
+
+\subsection{Transitions between core subsets}
+
+For a branch start with
+\[
+ A(\varnothing)=B\ \land\
+   \bigwedge_{v\in L\cup R}\bigl(\lambda_v(K)\land\rho_v(K)\bigr).
+\]
+For \(a\in K\setminus T\), let \(U=K\setminus(T\cup\{a\})\).
+Keep a gate for the transition
+\begin{equation}\label{eq:transition}
+ H(T,a)=P_a(T)\land Q_a(U)\land
+              \bigwedge_{v\in L\cup R}\bigl(\lambda_v(T)\lor\rho_v(U)\bigr).
+\end{equation}
+In the degree-one case of Koivisto and Parviainen's permutation framework,
+each local term depends on the next element and the set already
+placed~\cite{semiring}. Here \(H(T,a)\) in~\eqref{eq:transition} tests
+the step that appends \(a\) to \(T\), and we compute reachability in
+increasing order of subset size by
+\begin{equation}\label{eq:reach}
+ A(S)=\bigvee_{a\in S}\bigl(A(S\setminus\{a\})\land H(S\setminus\{a\},a)\bigr)
+ \quad (S\ne\varnothing).
+\end{equation}
+Take the disjunction of the final \(A(K)\)'s. All complements in these
+formulas concern fixed sets of request identifiers at construction time.
+The query bits occur only positively. In particular, the tests do not ask
+\emph{when} a request first enters a closure until after a query succeeds.
+
+\begin{theorem}[Compilation and recovery]\label{thm:index}
+For an explicit bank description of length \(M\), the compiler constructs
+a monotone domain circuit in time and size \(2^{b+k}\poly(M)\), counting
+inputs, gates and wires. It computes \(F(D)\) for every choice of port domains.
+For a fixed query and branch, even when prefixes share a core subset, every
+accepting path yields an enable assignment and a full order preserving its
+core sequence. Recovering this pair for a selected path takes
+\(O(S_{\rm ret}+\poly(M))\) time, where \(S_{\rm ret}\) is the size retained
+for decision and recovery. Under the realization and tag-writing hypotheses of
+Section~\ref{sec:opening}, producing all gate values adds the time to write the tags and one
+netlist replay linear in the number of physical gates and wires.
+\end{theorem}
+\begin{proof}
+Lemma~\ref{lem:private} reduces feasibility in one branch to the order
+conditions. Equations~\eqref{eq:transition} and~\eqref{eq:reach} accept
+exactly the core permutations certified by Theorem~\ref{thm:insert}.
+If two true prefixes reach \(T\), they have the same enabled transitions
+out of \(T\). Concatenate either prefix with any one successful continuation.
+Each resulting \emph{whole} path passes every crossing test, so the insertion
+proof produces a full order preserving that particular concatenation.
+Taking the disjunction over branches accounts for every shared assignment.
+
+For each of \(2^s\) seeds per branch, unroll at most \(n\) rounds of each
+one-sided closure, using polynomially many wires per round. There are
+\(s2^{s-1}\) transitions when \(s>0\), and none when \(s=0\).
+Each transition uses at most \(n\) peripheral tests in addition to its
+core tests. These counts give the stated construction bound, including
+the gates recording candidate parents. Constant simplification and sharing
+identical subexpressions can reduce the resulting circuit.
+
+Evaluate the retained gates, choose a true branch, and trace true
+parent terms back to the empty set. A specified true path can equally
+be used directly. With the permissions now fixed, recompute the closures
+on this path and list the requests in the order of the insertion proof.
+Use Lemma~\ref{lem:private} for private pins and choose any common
+permitted value for each unused pin. After reading the index, these steps recover the order and enables in
+\(\poly(M)\) time. To obtain the physical signal values, write the tags for
+that order at the recovered enables and evaluate the netlist in topological order.
+\end{proof}
+
+\subsection{Queries, enumeration and witness recovery}
+
+Evaluating the gates that feed the decision root takes \(O(S_{\rm dec})\)
+time, where \(S_{\rm dec}\) counts their inputs, gates and wires, including
+the interface when the root is constant. The Python implementation visits
+only these gates on a serial decision query, but initializes a byte for
+each retained gate, each permission bit and the two constants. On three
+linked blocks, 45 of the 49 retained gates feed the root. A witness query
+evaluates all 49 before following the parent terms.
+Appendix~\ref{app:routines} gives the compilation and recovery routines.
+
+For example, in the six-port benchmark of Section~\ref{sec:measure}, a query
+fixes ports \(0,2\) to 1 and ports \(4,5\) to 0. Ports \(1,3\) are
+unrestricted. One true branch sets the first two ports, which are shared
+enables, to \(1,0\). Its core path is \(1,2,0\).
+Inserting request 3 yields \(3,1,2,0\) in increasing priority rank.
+The four banks choose requests \(1,0,3,0\) in bank order, the guarded
+output is 1, and gate replay gives the public word \(101100\).
+
+Choose any order on \(p\) distinct public coordinates and apply Valiant's
+prefix-extension criterion~\cite[Fact~7]{valiant}. At each coordinate, intersect
+its domain with each singleton in turn and descend only for feasible prefixes, as
+in the Boolean enumeration algorithm of Creignou and
+Hébrard~\cite[Sec.~3]{generate}.
+Each output word labels exactly one leaf. With both readouts open in the
+network of Figure~\ref{fig:orders}, the guards admit eight orders. Four
+give \(00\), two give \(01\), and two give \(10\). The traversal therefore
+prints three words. Every feasible prefix extends to a leaf by~\eqref{eq:spec},
+including when the other visible ports remain existential.
+The depth-first traversal takes at most \(O(p+1)\) tests before
+the first word, between successive words, and after the last word. Thus
+delay is \(O((p+1)S_{\rm dec}+p)\) with no stored list of previous words.
+An empty coordinate list produces one empty word exactly for a feasible
+query. The Python enumerator allocates its trail arrays over retained gate
+indices. As it deletes and restores permissions, it propagates changes only
+along wires in the decision graph.
+
+A Boolean satisfiability (SAT) solver can use the circuit as a consistency
+checker. The Tseitin encoding~\cite{tseitin} introduces one variable per gate and
+expresses its defining equivalence in conjunctive normal form (CNF). A unit
+clause then asserts that the root is true. Supply a negative unit
+for each deleted port value. Consider the assignment allowing every
+undeleted value. A false AND gate has a false child and a false OR gate
+has only false children. Unit propagation therefore derives every false
+gate needed to contradict the root. If the maximal assignment makes
+the root true, it extends to a model. Bessière et al.~\cite[Thm.~2 and
+Lem.~1]{checker} establish this connection
+between monotone circuits and consistency checking by unit propagation. A value \(a\in D_i\) is supported exactly when the checker accepts after \(D_i\) is restricted
+to \(\{a\}\) with all other domains left as given~\cite[Eq.~(2)]{checker}, \cite[proofs of
+Lems.~1 and~2]{gacsupport}.
+
+\section{Witness validation and computational cost}\label{sec:measure}
+
+A witness permits a stronger test than agreement on the number of visible
+words. For every accepted domain, the returned enables and ranks can be
+looked up in a trace obtained from the original RTL. We used this test on
+two four-input modules, then examined the costs of decision, recovery, and
+enumeration separately.
+
+\subsection{The BaseJump sorter and the OpenTitan maximum tree}
+
+In our configuration of the BaseJump STL library~\cite{taylor}, the four-way
+sorter~\cite{basejump} carries a two-bit identifier with each two-bit key. Reading
+just its two endpoint identifiers
+gives \(4\cdot3=12\) possible ordered pairs. The second view fixes the high
+bit of the last identifier to 1, so the last request is 2 or 3. It reads
+the first identifier, the low bit of the last, and two first-stage probes.
+The probes give the low bits of the earlier request in \(\{0,1\}\) and
+the later request in \(\{2,3\}\). We simulated all \(4^4=256\) key vectors,
+including ties, on the upstream sorter
+with Icarus Verilog~12.0~\cite{icarus}.
+
+The OpenTitan maximum tree compares four two-bit priorities with four
+independent valid inputs \cite{opentitan}. An earliest-bank model uses
+rank \(3-t\) for priority \(t\), with a tie going to the lower request
+identifier. It exposes the four valid inputs, the two bits of the selected
+identifier, and the result-valid bit. For each winning identifier any
+subset of the other three requests may be valid. Together with the
+all-invalid word this gives \(4\cdot2^3+1=33\) words across
+\(2^4 4^4=4{,}096\) simulated inputs. For the all-valid input, four priorities
+equal to 0 and four priorities equal to 1 both return identifier 0 with
+a valid result. The numerical maximum changes from 0 to 1. Reading that
+extra output would therefore change the question posed to the compiler.
+
+\begin{table}[htbp]
+\centering
+\caption{Exhaustive RTL comparisons. Settings are complete physical input
+vectors. Domain totals include queries with empty coordinates. The last
+two columns give decision gates/wires, excluding input rails from the gate
+counts. All three views have \(b=0\).}
+\label{tab:rtl}
+\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+View & \(k\) & Settings & Words & Feasible/total & Word table & Index \\
+\midrule
+\HardwareRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{samepage}
+In the guarded sorter view, a first identifier of 0 or 1 fixes the early
+probe, and the last identifier fixes the late probe, giving four words.
+If both endpoints lie in \(\{2,3\}\), their two possible orders and the
+free probe on \(\{0,1\}\) give four more. The word sets for all three
+views agreed with their RTL traces. Every accepted domain returned a
+physical setting that reproduced its word.\par
+\end{samepage}
+
+The baseline lists the feasible public words as the allowed tuples of a
+table constraint~\cite{bacchus,checker}. On \(m\) ports and
+\(w\) words its decision circuit has \(w\) conjunctions of \(m\)
+permissions and one disjunction, for \(w+1\) gates and \(w(m+1)\) wires.
+To return a witness, the table can store one physical setting beside each
+word and return it when that word's conjunction is true. Table~\ref{tab:rtl}
+counts only the decision circuits. The word table used fewer gates on all
+three views and fewer wires on both sorter views. On the maximum tree the
+index used fewer wires. The two sorter rows reuse the same physical settings.
+
+\subsection{Benchmark workloads and timings}
+
+The timing suite contains seven instances. The four-request case in
+Section~\ref{sec:pins} is the only timed instance with \(b>0\) and \(k>0\).
+The sorter with probes is the sole external design in the timing suite.
+Four synthetic instances repeat a block with two private pairs of requests
+and three core requests shared by all blocks. Three public bits compare
+the core requests pairwise. Each block exposes one comparison within
+each of its two pairs. Thus three blocks have 15 requests and 9 public bits,
+and eight have 35 requests and 19 public bits. Linking adjacent blocks
+adds early and late guards while preserving these port maps. A final case has twelve independent
+enables, each of which must turn on a singleton bank to pass its guard.
+
+With \(m\) public ports, seed \(80231+m\) generated 256 domains, drawing
+\(\{0\},\{1\},\{0,1\}\) at each port with probabilities \(0.3,0.3,0.4\).
+Table~\ref{tab:query} gives the median elapsed time for five runs of that
+batch in the same order. The direct solver tries admissible enable settings
+and solves the order constraints afresh. For both generic baselines, we expanded
+the original bank description into a
+Boolean circuit and encoded its gate definitions in CNF~\cite{tseitin}.
+The timed SAT baseline answered queries under assumptions with
+CaDiCaL~1.9.5~\cite{cadical,cadicalrelease} through PySAT~1.8.dev24~\cite{pysat}.
+D4~\cite{d4} already supported projection~\cite[Sec.~7.1]{proj}.
+Aziz et al.\ branch on public variables and test purely hidden components
+for satisfiability in dSharpP~\cite[Sec.~4.1]{aziz}. Lagniez and Marquis
+compared their projMC counter with D4P~\cite[p.~1541]{projmc}.
+We used the Skolem D4 release~\cite{artifact} to project the CNF onto the same
+public variables. It retains hidden propagated literals and satisfying assignments
+for purely hidden components to recover witnesses~\cite[Sec.~7.1]{proj}.
+For packed queries, both compiled forms used the same bit-parallel evaluator
+on Python integers, including conversion of the batch to permission bits.
+
+\begin{table}[htbp]
+\centering
+\caption{Median decision time for a fixed batch of 256 domains. Yes counts
+feasible queries. The packed evaluator processes the entire batch together.
+A dash marks the missing D4 graph on eight unlinked blocks.}
+\label{tab:query}
+\small\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}lccrrrrrr@{}}
+\toprule
+ & & & \multicolumn{4}{c}{Serial, ms} & \multicolumn{2}{c}{Packed, ms}\\
+\cmidrule(lr){4-7}\cmidrule(l){8-9}
+Instance & \(b,k\) & Yes & Direct & Index & SAT & D4 & Index & D4\\
+\midrule
+\QueryRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+The three-block instance took 8.70 ms for the index, compared with 61.74 ms
+for SAT and 131.81 ms for D4 in serial use. On the BaseJump probe view
+the corresponding times were 21.23, 3.97 and 3.88 ms. On the only
+mixed-parameter instance, both generic methods also finished the serial
+batch sooner. Packing narrowed the three-block comparison between the two
+compiled forms. Because the batch seed depends only on the port count,
+the linked and unlinked variants at each size received identical queries.
+Adding the guards reduced feasible queries from 197 to 64 at three blocks.
+At eight linked blocks even unrestricted ports were infeasible. The root
+simplified to false, so the serial time includes 256 calls with no live gates.
+
+\begin{table}[htbp]
+\centering
+\caption{Preparation and storage. Times are milliseconds. We report five-run medians for index construction, SAT initialization,
+index reload and D4 query setup (variable mapping, file parsing and
+graph construction).
+Each completed D4 compilation was measured once, from a prepared CNF.
+Sizes are serialized bytes, including the index's recovery information.
+Dashes mark a compilation timeout.}
+\label{tab:build}
+\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Build or initialize, ms} & \multicolumn{2}{c}{Read, ms}
+ & \multicolumn{2}{c}{File, bytes}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+Instance & Index & SAT & D4 & Index & D4 & Index & D4\\
+\midrule
+\BuildRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{samepage}
+The Python 3.12 benchmark reloaded the index before querying.
+SAT initialization includes clause generation and solver startup
+(Table~\ref{tab:build}). D4 compilation starts from a prepared CNF.
+Loading its graph and preparing the packed evaluator were timed separately.
+On eight unlinked blocks D4 exceeded both the original 8-second build
+limit and a separate 45-second limit, leaving no graph to query.
+The linked eight-block instance yielded a six-byte D4 graph for its empty relation.\par
+\end{samepage}
+
+\begin{table}[htbp]
+\centering
+\caption{Recovery and enumeration. Each recovery time covers the first
+16 queries, including failures and replay for returned witnesses. Yes counts
+the successful queries among those 16. Enumeration runs to exhaustion except on eight unlinked blocks
+(asterisk), where only the first 256 words are timed. D4 enumeration times
+measure our Python reader on the compiled graph. Dashes mark an unavailable graph. Times are five-run
+medians in milliseconds.}
+\label{tab:service}
+\small\setlength{\tabcolsep}{4.6pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{Recovery, 16 queries} & \multicolumn{4}{c}{Enumeration}\\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+Instance & Yes & Index & SAT & D4 & Words & Index & SAT & D4\\
+\midrule
+\ServiceRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+On eight unlinked blocks, Table~\ref{tab:service} reports the time to enumerate the first 256
+words with the index and with SAT. These subsets
+can differ. For each complete public word, the SAT baseline blocks that assignment on
+the public variables as in Clarke et al.~\cite[Sec.~4.2]{clarke}. This is
+the complete-assignment case of a projected nogood~\cite[Alg.~1]{projectenum}. Our generator adds this
+clause when it resumes, so it had added 255 clauses at the 256-word cap.
+On each Skolem D4 graph our Python reader retrieves projected words at
+successive integer ranks, following Lagniez and Lonca~\cite[Sec.~3, pp.~38:6--7]{unrank}.
+Model counts select the OR branch, and quotient and remainder split the
+rank at an AND node. Following their treatment of free variables, the reader
+decodes the public bits absent from the selected branch or the root from the rank.
+
+On the three unlinked blocks the index answered the 256 serial decisions
+faster than SAT. For witness recovery on the first 16 of those domains,
+the order reversed. Eleven domains admitted a witness. Including rejection
+of the other five and gate replay for each success, the index took 17.08 ms
+and SAT took 14.45 ms (Table~\ref{tab:service}).
+On each success, the index also converted every gate value to a string
+and returned it with the ranks and the visible word. The SAT and D4
+routines returned the visible word after gate replay. The SAT recovery
+queries used the same solver that had just processed the 256 decision
+queries.
+
+In an unlinked block with core roles \(a,b,c\), the guards require a left
+request followed by a right request between the earlier of \(a,b\) and
+the later of \(b,c\). If these endpoints are distinct, both private pairs
+fit between them, with the entire left pair first. A block therefore excludes
+just \(c\prec b\prec a\). The three cyclic assignments of the roles leave
+three of the six core orders. Swapping either private pair preserves the
+guards and flips its public comparison bit. For both tested block counts
+\(g\), these independent choices give \(3\cdot4^g\) distinct words.
+
+An untimed traversal returned all 192 words at three blocks and all
+196,608 at eight, each once.
+
+\subsection{Checks on core orders and their extensions}
+
+A family of disjoint three-request chains isolates the cost of tracking
+peripheral requests. In chain \(i\), a last bank on the first two requests
+forces the middle one to win. A first bank on the final two also requires
+the middle one to win. Together these guards order all three. Pairwise
+public comparison bits among the middle requests can select any of their
+\(k!\) orders. With six chains, the ordinary full-subset search allocated
+\(2^{18}=262{,}144\) states. It reached \(46{,}656\), of which \(4{,}096\)
+lie on complete paths at unrestricted domains. The core search visited
+64 subsets and 192 edges. All 720 queried orders of the middle requests
+yielded a replayable full order. This family also admits a polynomial
+check for cycles among the forced pairwise comparisons. Its state counts
+therefore compare two specific subset searches.
+A lower bound on all monotone indices requires a different family.
+
+A second finite test ranged over monotone early and late predicates with
+the indicated supplier sets. On 36 small fixed-core configurations a SAT
+encoding searched for a mismatch between the transition test and exhaustive
+completion. Another 37 configurations tested the existence of a suitable
+gap for each request against existence of a joint extension.
+We ran both series with MiniSat~2.2~\cite{minisat} through the PySAT
+interface~\cite{pysat}. Both directions
+of mismatch were unsatisfiable in each series. In the gap series, controls
+for joint acceptance and for joint rejection were both satisfiable on each
+configuration. These tests target the distinction between recovering some
+order and preserving the selected path. The general guarantee is the
+insertion proof.
+
+\section{Lower bounds for compiled representations}\label{sec:limits}
+
+The small core in the chain example is characteristic of its construction.
+To test the dependence on \(b\) and \(k\) in general, keep the bank
+description fixed and supply a graph through the permissions of a query.
+The clique lower bound of Cavalar, Kumar and Rossman~\cite[Thm.~5]{sunflowers}
+supplies the exponential rates. On the order axis the literal-pair construction of
+Möhring, Skutella and Stork~\cite[Thm.~3]{forcing} already gives this rate
+when the counterexample order of its anchors is enforced and its precedence
+tests are translated to banks. We give arbiter constructions for both port
+interfaces and count their parameters. The order-axis construction keeps clause
+requests outside the core, and the enable-axis construction uses only first banks.
+
+\begin{theorem}[Lower bounds on the two parameter axes]\label{thm:axes}
+There are explicit families with \(b=0\) on which every monotone domain
+circuit has size \(2^{\Omega(k)}\), and first-bank-only families with
+\(k=0\) on which it has size \(2^{\Omega(b)}\). In either case the graph
+can be presented entirely by visible output permissions or by permissions
+on private enable inputs.
+\end{theorem}
+\begin{proof}
+Let \(N=2^{4h}\), \(q=N^{1/4}\), \(d=\log_2 N\), and \(t=qd\), for
+positive integers \(h\). A certificate for a \(q\)-clique names one vertex
+at each of \(q\) addresses of \(d\) bits. For each pair of slots \(i<j\)
+and each ordered vertex pair \((u,v)\), write the condition on the two
+address words \(X_i,X_j\) as
+\begin{equation}\label{eq:clique}
+       (X_i\ne u)\ \lor\ (X_j\ne v)\ \lor\ G_{\{u,v\}} .
+\end{equation}
+Each inequality expands to a disjunction of address literals. Omit the
+graph literal for \(u=v\). On substituting the actual addresses, the
+diagonal clauses prohibit repeated vertices and the others require an
+edge between every two selected vertices. Conversely, a clique fills all
+slots and satisfies all clauses. This is the binary-address construction
+used by Lauria et al.\ for Ramsey formulas \cite{ramsey}, with the clique
+choice fixed and the edge information supplied at query time.
+
+\smallskip\noindent\emph{Order encoding of the addresses.}
+In a reduction they trace to Opatrny~\cite{opatrny}, Chor and Sudan encode each Boolean
+variable by its point's position relative to a common reference point~\cite[Prop.~2.4]{chor}. Here each address bit has one
+request, and the bit is true exactly when that request precedes the pivot \(z\).
+For each clause introduce a fresh request \(c\). Let \(P\)
+contain its positive address-bit requests and \(A\) its negated address-bit
+requests. A first bank requires a member of \(P\cup\{z\}\) before \(c\).
+A last bank requires a member of \(A\cup\{z\}\) after \(c\).
+Each bank always enables its candidates and gives \(c\) the sole rejected
+payload. When every address literal is false, an early supplier could
+occur only at or after \(z\), and a late one only at or before \(z\).
+There is then no position for \(c\). A true positive literal opens a
+gap between its request and \(z\). A true negative literal opens a gap
+on the other side. Clause requests occur only in their own banks, so
+arbitrarily many of them can be inserted into their chosen gaps.
+
+For the output interface, replace the guard on each off-diagonal first
+bank by a public alarm, equal to 1 if \(c\) wins. Set its permission pair
+to \((1,G_{\{u,v\}})\). A missing edge enforces the original test. With the edge present, \(c\) may go before all
+bit requests and \(z\), since the last bank can still use \(z\). The diagonal guards stay fixed.
+For the input interface, keep the guards and add a compatible escape
+entry to each off-diagonal first bank. A distinct private enable at that
+occurrence has permissions \((1,G_{\{u,v\}})\). Use the same escape
+request throughout and place it before all bit requests and \(z\). A
+clause excused by an edge can place \(c\) between this request and \(z\).
+In both versions a missing edge leaves exactly the address test.
+Each bit appears with both signs already in diagonal clauses, so every bit
+request and \(z\) can supply either side. A clause request can at most
+supply the early side under the alarm interface. The escape can supply
+only that side as well. Thus \(b=0,\ k=t+1\).
+
+\smallskip\noindent\emph{Enable encoding of the addresses.}
+Use one physical enable \(x_i\) per address bit, two requests \(p_i,n_i\)
+per bit, and one always-active pivot \(z\). Write all banks in the first
+direction. A guarded bank for bit \(i\) has two entries, an always-active
+compatible \(z\) and an incompatible \(n_i\) enabled by \(x_i\).
+Consequently \(x_i=1\) forces \(z\) ahead of \(n_i\).
+
+In a clause bank make \(z\) always active and incompatible. For every
+positive literal include its compatible \(p_i\), enabled by \(x_i\).
+For every negative literal include its compatible \(n_i\), always active
+\emph{in this bank}. A compatible winner ahead of \(z\) certifies a true
+literal. A winning \(p_i\) certifies \(x_i=1\). A winning \(n_i\) is
+ahead of \(z\), which the bit bank permits only for \(x_i=0\).
+For the converse place every \(p_i\) and every \(n_i\) with \(x_i=0\)
+before \(z\), and all remaining \(n_i\) after it. This single order
+satisfies every clause bank whose literals include a true one. As before,
+off-diagonal banks can expose an alarm for the bad winner, or admit a
+first-placed escape through one private graph pin per clause. Either
+choice admits exactly the additional clauses whose graph bit is 1.
+Only the \(t\) address enables repeat, and they may all be hidden in the
+output version. All banks select first, so \(b=t,\ k=0\).
+
+\smallskip\noindent\emph{Monotone projection.}
+The construction uses \(O(q^2N^2)\) clauses with \(O(d)\) entries per
+clause and has description length polynomial in \(N\). Wire each undirected
+graph bit to the allowed-1 rail of all its occurrences and set every
+other permission to its indicated constant. This monotone projection
+takes the fixed domain function to \(\mathrm{CLIQUE}_{N,q}\).
+With \(\delta=1/12\), the clique bound of Cavalar, Kumar and Rossman~\cite[Thm.~5]{sunflowers}
+gives \(N^{\Omega(q)}\) at \(q=N^{1/4}\). This is
+\(2^{\Omega(t)}\). A monotone index of smaller exponential order
+would violate that bound after substitution. Unbounded-fan-in gates may
+be expanded to binary gates at a cost linear in their wires. The
+polynomial in \(M\) contributes only \(2^{O(\log N)}\).
+\end{proof}
+
+A compiler promising size \(2^{o(b+k)}\poly(M)\) on every network would
+have to meet that promise on each axis. The projections above rule it out
+for monotone circuits. The best exponential base, the complexity at
+individual points with both parameters positive, and the cost of solving
+a single query remain separate questions.
+
+Möhring, Skutella and Stork use two literal jobs per Boolean variable and one job per clause in
+their 1999 report~\cite[Thm.~3]{forcing} and in the published proof~\cite[Sec.~6,
+p.~403]{andor}.
+The forcing test asks whether the anchor job \(s_0\) must precede \(t_0\), so a counterexample
+has \(t_0\prec s_0\).
+In such an order every clause job precedes \(t_0\), while at least one job in each
+complementary pair follows \(s_0\) and cannot serve any clause. First and last banks express its precedence tests. An output alarm
+or private graph pin supplies the edge permission. Combined with the
+clique bound, this already gives the order-axis exponential rate with
+two literal requests per bit. Some endpoints of Chor and Sudan's betweenness triples are specific to
+individual clauses~\cite[Prop.~2.4]{chor}. Translating each triple directly
+into a first and a last bank makes those endpoints suppliers in both
+directions. Our clause requests stay outside the two-sided core on both
+port interfaces, leaving just the \(t\) address-bit requests and the
+pivot, so \(k=t+1\).
+Gebser, Janhunen and Rintanen impose acyclicity on the selected arcs~\cite{graphsat}.
+A decision assignment is infeasible if its active temporal constraints contain a negative
+cycle~\cite[Def.~1 and Alg.~1]{temporal}.
+In their encoding of disjunctive temporal constraints, Zavatteri et al.\ add one negative
+self-loop per disjunction, active exactly when all its alternatives are
+disabled~\cite[Sec.~5.1]{temporal}. The archived first-only generator
+uses a private cycle per clause. A negative literal disables a required
+precedence edge when true, and an enabled positive literal can release
+the closing edge. The enable-axis construction in the proof uses one bank per clause and
+one guard bank per address bit.
+
+The pivot and cycle implementations were checked on all 64 labelled graphs
+on four vertices. For clique sizes 2, 3 and 4
+there were 63, 23 and 1 positive graphs. The two parameter axes and two
+ways of presenting the graph yielded \(4\cdot3\cdot64=768\) decisions
+and \(4(63+23+1)=348\) replayed positive certificates. A separate check of the
+shorter first-bank construction in the proof fixed the three two-bit
+addresses as well as the graph. On each port interface, 192 of the
+\(64\cdot4^3=4{,}096\) graph/address pairs admitted a witness, and each
+replayed with matching winners. The asymptotic rates come from the
+monotone circuit theorem.
+
+\subsection{Vertex cover and decomposable representations}
+
+Could a compiler obtain the same bounds by writing the visible relation
+in decomposable negation normal form (DNNF)? In Darwiche's DNNF
+representation~\cite{dnnf}, the inputs to each conjunction
+mention pairwise disjoint sets of variables. A relation may have an
+efficient monotone domain checker while requiring a much larger DNNF.
+Ku\v{c}era and Savick\'y made this distinction explicit for propagation
+complete encodings, using monotone CNFs \cite[Corollary 3.2]{bdmc}.
+We embed this separation at \(b=k=0\) by realizing a vertex-cover relation
+with always-enabled first banks.
+
+\begin{proposition}\label{prop:dnnf}
+There are always-enabled first-bank networks with \(b=k=0\), linear-size
+monotone domain circuits, and visible word relations requiring DNNF size
+\(2^{\Omega(m)}\) for \(m\) visible bits. Their domain functions also require
+DNNF size \(2^{\Omega(m)}\).
+\end{proposition}
+\begin{proof}
+Take a bounded-degree graph \(H=(U,E_H)\), one request per vertex and a
+pivot \(z\). A first bank on \(v,z\) exposes \(y_v=[v\prec z]\).
+Chor and Sudan credit Goemans with this use of a common reference point to
+encode a vertex partition~\cite[Prop.~2.2]{chor}. For each
+edge \(uv\), a first bank on \(u,v,z\) must select an endpoint. That guard
+says exactly \(y_u\lor y_v\). Every choice of the \(y_v\)'s is realizable
+before the guards are tested by placing the 1-vertices before \(z\) and all
+others after it. The visible relation is therefore the vertex-cover CNF
+of \(H\), with \(m=|U|\).
+
+For any nonempty domains, select all vertices allowed to take value 1.
+They contain every cover that a completion could select, so feasibility
+is given by
+\[
+ \bigwedge_{v\in U}(d_{v,0}\lor d_{v,1})
+ \ \land\!
+ \bigwedge_{uv\in E_H}(d_{u,1}\lor d_{v,1}).
+\]
+This circuit uses \(O(m+|E_H|)\) wires. Bova et al.\ exhibit bounded-degree
+expander graphs whose vertex-cover CNFs require exponential DNNF size
+\cite[Theorems 4--5]{expander}. The treewidth bound of Amarilli et al.\ gives the same exponential lower bound here for
+complete DNNFs~\cite[Thm.~8.3]{width}. The clauses have arity
+two and bounded variable degree. Their primal graph is
+\(H\), whose constant vertex expansion gives treewidth
+\(\Omega(m)\)~\cite[Prop.~1]{grohemarx}. A DNNF of size \(S\) over these \(m\) variables has an equivalent complete DNNF of size at most
+\((m+1)S\), so the exponential bound also holds for general DNNFs~\cite[Lem.~8.4 and
+Cor.~8.5]{width}.
+The word relation is the vertex-cover function itself.
+Fixing all \(d_{v,0}=1\) also restricts the domain function to it.
+Keeping additional hidden ranks or gates in a DNNF does not evade the
+word bound. Darwiche's forgetting operation replaces both polarities of the forgotten
+variable by true~\cite[Sec.~5, Fig.~7]{dnnf}. Decomposability makes forgetting distribute
+over each conjunction, so the operation preserves DNNF and does not
+increase size.
+\end{proof}
+
+\section{Relation to precedence and projection algorithms}\label{sec:discussion}
+
+B\"using, Draeger and Mathwieser parameterize unit-time scheduling by the
+number of jobs that occur as potential predecessors. They enumerate assignments of completion times to the predecessor jobs and
+use list scheduling to place the remaining jobs for each feasible
+assignment \cite{schedule}. On a chain
+enforced by first banks, \(n-1\) requests can act as predecessors, yet
+the two-sided core is empty. The distinction here is the direction in
+which a request can supply a witness.
+
+Möhring et al.~\cite[Lem.~3.2]{andor} trace their one-sided feasibility
+criterion to Igelmund and Radermacher~\cite{preselective}. In the contour-set
+framework, de Clippel and Rozen give a constructive test for one direction
+and analyze the hardness of mixed restrictions~\cite[Props.~2--3 and Obs.~1]{contour}.
+In the abstract order problem, each restriction can have just two candidate
+suppliers for a fixed target. For the triple \((A,H,B)\), one wait requires
+\(A\) or \(B\) before \(H\) and another requires \(A\) or \(B\) after it.
+Together they put \(H\) strictly between the two suppliers. Encoding each
+triple this way reduces Opatrny's NP-complete betweenness
+problem~\cite{opatrny} to feasibility of these mixed waits. Comin et al.\
+prove hardness for mixed hyperarcs with at most two alternatives per arc and
+weights in \(\{-1,0,1\}\)~\cite[Thm.~2 in the author version]{hytn}.
+Both waits for each triple here use weight \(-1\).
+
+Fix the core ranks in their prescribed order, leaving at least \(n\)
+integer positions in each gap, including the two end gaps. Intermediate
+rank assignments may contain ties. On two \(L\)-coordinates, for example,
+the coordinatewise minimum of \((0,1)\) and \((1,0)\) is \((0,0)\).
+Given two feasible assignments, take their coordinatewise minimum on \(L\)
+and maximum on \(R\). To check \(p_l\), consider the assignment attaining
+the smaller rank of \(l\). Its strict early suppliers can only have moved
+earlier. For \(q_l\), moving \(l\) earlier and its suppliers later
+preserves the strict comparisons. The arguments for \(R\) are symmetric,
+and the core ranks stay fixed. Refining ties to a total order preserves
+every strict comparison used as a witness. Reversing the rank order on each \(L\)-coordinate turns the combined operation into
+coordinatewise maximum.
+This choice of domain permutations is an instance of the reduction studied by Green and
+Cohen~\cite{domperm}.
+The transformed relations are max-closed in the sense of Jeavons and Cooper~\cite{maxclosed}. Petke and Jeavons show that generalized arc consistency suffices to decide feasibility for
+finite-domain instances whose constraints are all max-closed in the given order~\cite[Def.~3.2
+and Thm.~3.3]{petke}. In a branch of core size \(s\), this approach tests up to \(s!\) prescribed
+orders separately and can discard each after testing it. Equation~\eqref{eq:transition}
+justifies sharing a suffix because the admissible next steps depend only on
+the current core subset for the fixed query and branch.
+
+For a fixed peripheral request, suppress its subscript and assume the
+endpoint tests hold. A prefix \(T\) passes \(\lambda\) exactly when it
+hits every \(X\) with \(\lambda(K\setminus X)=0\). Missing such an \(X\)
+implies failure by monotonicity, and a failing \(T\) misses \(K\setminus T\).
+The suffix must likewise hit every \(Y\) with \(\rho(K\setminus Y)=0\).
+A gap must reach every first hit of an \(X\) and stay strictly before
+every last hit of a \(Y\). These bounds overlap exactly when each required
+pair admits \(x\in X,y\in Y\) with \(x\prec y\).
+For disjoint sets this is a generalized precedence
+constraint \cite[Sec.~6]{andor}.
+For nonempty disjoint \(X,Y\), the same condition forbids any prefix from containing all of
+\(Y\) and none of \(X\), as in the assembly-state criterion of Homem de Mello and
+Sanderson~\cite[Thm.~6]{assembly}. The strict comparison still applies to
+overlapping sets. In particular, \(X=Y=\{a\}\) always fails the test.
+
+At a crossing \(T\to T\cup\{a\}\) with suffix \(U\), a pair can violate
+this order there only if \(X\subseteq U\cup\{a\}\) and
+\(Y\subseteq T\cup\{a\}\). An explicit table assigns each other request
+in \(K\) to \(X\), to \(Y\), or to neither. Aggregating over subpairs by keeping or clearing each mark uses the coordinate traversal of a
+poset zeta transform~\cite[Alg.~3 and Thm.~6]{posetzeta}.
+The three choices for each nonpivot element give \(3^s\poly(M)\) work per branch, including all
+choices of \(a\). The strongest permission test occurs at
+the largest pair because \(\lambda(K\setminus X)\lor\rho(K\setminus Y)\)
+can only decrease as the sets grow. At that pair it is just
+\(\lambda(T)\lor\rho(U)\), the crossing test in~\eqref{eq:cross}.
+
+Applying the permutation recurrence to all \(n\) requests gives \(2^n\)
+possible subset states per shared-enable branch~\cite{semiring}.
+Chu, Garcia de la Banda and Stuckey used projection keys in 2010 to test
+subproblem equivalence and dominance~\cite[Thm.~1 and Sec.~4.2]{equivalence}
+and further developed the dominance checks in their 2012 journal
+article~\cite[Sec.~5.1]{projectionkeys}.
+In constraint compilation, de Uña et al.\ use these keys to share subgraphs in multivalued
+decision diagrams and deterministic DNNFs~\cite[Sec.~3.4]{deuna}. In our branch with core \(K\),
+the key is the subset \(T\) already placed. At a fixed query the test
+in~\eqref{eq:transition} depends only on \(T\) and the next request,
+giving \(2^{|K|}\le 2^k\) possible states in the branch. By
+Theorem~\ref{thm:insert}, every accepting path in this state graph
+extends to a full order that preserves its core sequence. Theorem~\ref{thm:index}
+combines the \(2^b\)
+shared-enable branches into one monotone index of size
+\(2^{b+k}\poly(M)\) for arbitrary port domains.
+
+Bryant, Tan and Heule's certifiable projected representation supplies a
+hidden assignment for a feasible visible word~\cite{proj}. For a Boolean circuit
+of bounded treewidth, Amarilli et
+al.~\cite[Cor.~4.3]{width} construct an equivalent structured DNNF with size
+bounded in terms of circuit size and treewidth. The present interface asks for permissions and one
+trace, which allows shared inputs to reconverge at AND gates. The
+vertex-cover example identifies a concrete cost of imposing decomposability
+on this interface. Tasks such as counting distinct words would place
+additional demands on the representation.
+
+\section{Conclusion}\label{sec:conclusion}
+
+Fix a query and a branch that passes the port and bank checks. The local test \(H(T,a)\) depends only on the current core subset \(T\)
+and the candidate request \(a\).
+A core order extends exactly when the endpoint checks pass for every
+peripheral request and every edge of its path satisfies~\eqref{eq:transition}.
+Each edge tests the current core request on its strict left and right.
+The construction places each member of \(L\) in the first gap whose early
+closure contains it and each member of \(R\) in the last gap whose late
+closure contains it. Prefixes reaching the same subset can therefore share the tests on a
+suffix while each accepting path still yields an execution with its own
+core order. Compiling these tests across all shared-enable branches gives one circuit
+for all port domains, with construction time and size \(2^{b+k}\poly(M)\). Exhaustive RTL traces
+verified the returned witnesses for three port maps on two four-input designs.
+The cost on larger external designs with both \(b>0\) and \(k>0\)
+remains to be measured.
+
+\section*{Data, code and author declarations}
+
+The accompanying \texttt{replication.zip} includes the instance descriptions,
+testbenches and compiler implementation. Its \texttt{runs/} directory
+contains the BaseJump and OpenTitan simulation traces and the five timing
+records per benchmark in \texttt{bench.jsonl}. The standard-library Python
+script \texttt{replay.py} checks the paths in Figure~\ref{fig:orders},
+replays witnesses against both traces, enumerates the complete unlinked
+block instances and regenerates the numerical rows
+in Tables~\ref{tab:rtl}--\ref{tab:service}. A second script,
+\texttt{check\_appendix.py}, compares the reconstruction in
+Appendix~\ref{app:routines} with exhaustive orders on four small networks.
+The references identify the
+upstream RTL revisions and the Skolem D4 distribution. The author has
+agreed to public release of the code and data with the article.
+Third-party materials retain their original licenses.
+
+Jiajun Xie is the sole author. The research received no external funding,
+and the author declares no competing interests.
+
+\section*{Acknowledgment}
+\addcontentsline{toc}{section}{Acknowledgment}
+\subsection*{Use of generative AI}\label{sec:ai-use}
+\addcontentsline{toc}{subsection}{Use of generative AI}
+
+OpenAI’s AI agents were used through Codex and ChatGPT Work throughout the research process and in the preparation of all sections of this manuscript. The models used included GPT-6 Astra, GPT-6.1 Sol, GPT-6.2 Astra, and GPT-6.2 Sol. AI use encompassed literature review, algorithm design and refinement, theoretical analysis, experimental design, the generation and debugging of experimental code, the analysis and interpretation of experimental results, the preparation of figures and tables, and manuscript drafting and revision. These systems contributed to the generation and iterative refinement of the manuscript text, algorithmic approaches, code, and analytical content. All work was ultimately reviewed by Jiajun Xie.
+
+\begin{thebibliography}{99}\small\raggedright
+\bibitem{opatrny} J. Opatrny. Total ordering problem.
+\emph{SIAM Journal on Computing} 8, 111--114 (1979).
+\href{https://doi.org/10.1137/0208008}{doi:10.1137/0208008}.
+\bibitem{andor} R.~H. M\"ohring, M. Skutella and F. Stork.
+Scheduling with AND/OR precedence constraints.
+\emph{SIAM Journal on Computing} 33, 393--415 (2004).
+\href{https://doi.org/10.1137/S009753970037727X}{doi:10.1137/S009753970037727X}.
+\bibitem{eisner} J. Eisner. Easy and hard constraint ranking in optimality theory:
+Algorithms and complexity. In \emph{Proceedings of the Fifth Workshop of the ACL
+Special Interest Group in Computational Phonology}, 22--33 (2000).
+\href{https://aclanthology.org/W00-1803/}{Conference paper}.
+\bibitem{schmitt} M. Schmitt and L. Martignon. On the complexity of learning
+lexicographic strategies. \emph{Journal of Machine Learning Research} 7, 55--83 (2006).
+\href{https://jmlr.org/papers/v7/schmitt06a.html}{Journal version}.
+\bibitem{semiring} M. Koivisto and P. Parviainen.
+A space--time tradeoff for permutation problems.
+In \emph{Proceedings of SODA}, 484--492 (2010).
+\href{https://doi.org/10.1137/1.9781611973075.41}{doi:10.1137/1.9781611973075.41}.
+\bibitem{codex} OpenAI. \emph{Codex}, software. Accessed 28 November 2026.
+\href{https://openai.com/codex/}{Official product page}.
+\bibitem{checker} C. Bessière, G. Katsirelos, N. Narodytska and T. Walsh.
+Circuit complexity and decompositions of global constraints.
+In \emph{Proceedings of IJCAI}, 412--418 (2009).
+\href{https://ijcai.org/proceedings/2009/0076.pdf}{Conference paper}.
+\href{https://arxiv.org/abs/0905.3757}{Author version, arXiv:0905.3757}.
+\bibitem{chen} C.~L. Philip Chen. AND/OR precedence constraint traveling salesman
+problem and its application to assembly schedule generation. In \emph{1990 IEEE
+International Conference on Systems, Man and Cybernetics}, 560--562 (1990).
+\href{https://doi.org/10.1109/ICSMC.1990.142175}{doi:10.1109/ICSMC.1990.142175}.
+\bibitem{contour} G. de Clippel and K. Rozen. Bounded rationality and limited data sets.
+\emph{Theoretical Economics} 16, 359--380 (2021).
+\href{https://doi.org/10.3982/TE4070}{doi:10.3982/TE4070}.
+\bibitem{hytn} C. Comin, R. Posenato and R. Rizzi.
+Hyper temporal networks: A tractable generalization of simple temporal networks
+and its relation to mean payoff games. \emph{Constraints} 22, 152--190 (2017).
+\href{https://doi.org/10.1007/s10601-016-9243-0}{Journal version}.
+\href{https://arxiv.org/abs/1503.03974v3}{Author version with Definition 2}.
+\bibitem{schedule} C. B\"using, M. Draeger and C. Mathwieser.
+Parameterized complexity of scheduling unit-time jobs with generalized
+precedence constraints. In \emph{IPEC 2025}, article 7, 1--16 (2025).
+\href{https://doi.org/10.4230/LIPIcs.IPEC.2025.7}{doi:10.4230/LIPIcs.IPEC.2025.7}.
+\bibitem{antitrace} B.~A. Berendsohn. Optimal antimatroid sorting.
+In \emph{Proceedings of ESA}, article 104, 1--14 (2025).
+\href{https://doi.org/10.4230/LIPIcs.ESA.2025.104}{Conference paper}.
+\href{https://arxiv.org/abs/2507.13994v1}{Full version with the proof of the subset projection}.
+\bibitem{valiant} L.~G. Valiant. The complexity of enumeration and reliability problems.
+\emph{SIAM Journal on Computing} 8, 410--421 (1979).
+\href{https://doi.org/10.1137/0208032}{doi:10.1137/0208032}.
+\bibitem{generate} N. Creignou and J.-J. Hébrard. On generating all solutions of generalized
+satisfiability problems. \emph{RAIRO -- Theoretical Informatics and Applications}
+31, 499--511 (1997).
+\href{https://doi.org/10.1051/ita/1997310604991}{doi:10.1051/ita/1997310604991}.
+\bibitem{tseitin} G.~S. Tseitin. On the complexity of derivation in propositional calculus.
+\emph{Zap. Nauchn. Sem. LOMI} 8, 234--259 (1968, in Russian).
+\href{https://www.mathnet.ru/eng/znsl2268}{Original record}.
+English reprint in \emph{Automation of Reasoning}, vol.~2, 466--483 (1983).
+\href{https://doi.org/10.1007/978-3-642-81955-1_28}{English reprint}.
+\bibitem{gacsupport} C. Bessière, E. Hébrard, B. Hnich and T. Walsh.
+The complexity of reasoning with global constraints.
+\emph{Constraints} 12(2), 239--259 (2007).
+\href{https://doi.org/10.1007/s10601-006-9007-3}{Journal version}.
+\href{https://homepages.laas.fr/ehebrard/papers/constraints2007.pdf}{Author copy}.
+\bibitem{taylor} M.~B. Taylor. Invited: BaseJump STL: SystemVerilog needs a standard template
+library for hardware design. In \emph{Proceedings of DAC}, 1--6 (2018).
+\href{https://doi.org/10.1145/3195970.3199848}{doi:10.1145/3195970.3199848}.
+\bibitem{basejump} Bespoke Silicon Group. \emph{BaseJump STL}, four-input sorter
+and compare-and-swap RTL.
+\href{https://github.com/bespoke-silicon-group/basejump_stl/blob/dcd79bbae04d8a2c8cdf520a1123016c46c78428/bsg_dataflow/bsg_sort_4.sv}{Source at commit \texttt{dcd79bba}}.
+\bibitem{icarus} S. Williams and the Icarus Verilog contributors. \emph{Icarus Verilog},
+stable release 12.0 (2023).
+\href{https://github.com/steveicarus/iverilog/releases/tag/v12_0}{Release \texttt{v12\_0}}.
+\bibitem{opentitan} lowRISC contributors. \emph{OpenTitan},
+\texttt{prim\_max\_tree} RTL.
+\href{https://github.com/lowRISC/opentitan/blob/0030e68850cf3c573cbdceacc4e56bab6a4344fb/hw/ip/prim/rtl/prim_max_tree.sv}{Source at commit \texttt{0030e688}}.
+\bibitem{bacchus} F. Bacchus. GAC via unit propagation. In \emph{Proceedings of CP},
+133--147 (2007).
+\href{https://doi.org/10.1007/978-3-540-74970-7_12}{Publisher version}.
+\bibitem{cadical} A. Biere. CaDiCaL at the SAT Race 2019. In \emph{SAT Race 2019: Solver and
+Benchmark Descriptions}, University of Helsinki, report B-2019-1, 14--15 (2019).
+\href{https://cca.informatik.uni-freiburg.de/papers/Biere-SAT-Race-2019-solvers.pdf}{Author version}.
+\bibitem{cadicalrelease} CaDiCaL contributors. \emph{CaDiCaL}, release 1.9.5 (2024).
+\href{https://github.com/arminbiere/cadical/tree/rel-1.9.5}{Source at commit \texttt{14620731}}.
+\bibitem{pysat} A. Ignatiev, A. Morgado and J. Marques-Silva.
+PySAT: A Python toolkit for prototyping with SAT oracles.
+In \emph{Proceedings of SAT}, 428--437 (2018).
+\href{https://doi.org/10.1007/978-3-319-94144-8_26}{Publisher version}.
+\href{https://pypi.org/project/python-sat/1.8.dev24/}{Software release 1.8.dev24}.
+\bibitem{d4} J.-M. Lagniez and P. Marquis. An improved Decision-DNNF compiler.
+In \emph{Proceedings of IJCAI}, 667--673 (2017).
+\href{https://doi.org/10.24963/ijcai.2017/93}{doi:10.24963/ijcai.2017/93}.
+\bibitem{proj} R.~E. Bryant, Y.~K. Tan and M.~J.~H. Heule.
+Certifying projected knowledge compilation. In \emph{SAT 2025},
+article 8, 1--22 (2025).
+\href{https://doi.org/10.4230/LIPIcs.SAT.2025.8}{doi:10.4230/LIPIcs.SAT.2025.8}.
+\bibitem{aziz} R.~A. Aziz, G. Chu, C. Muise and P. Stuckey.
+\(\#\exists\)SAT: Projected model counting. In \emph{Proceedings of SAT},
+121--137 (2015). \href{https://doi.org/10.1007/978-3-319-24318-4_10}{Conference paper}.
+\bibitem{projmc} J.-M. Lagniez and P. Marquis. A recursive algorithm for projected
+model counting. In \emph{Proceedings of AAAI}, 1536--1543 (2019).
+\href{https://doi.org/10.1609/aaai.v33i01.33011536}{Conference paper}.
+\bibitem{artifact} R. Bryant and Y.~K. Tan.
+\emph{Skolem CPOG Projected Knowledge Compilation Verifier}, version 1,
+Zenodo (2025).
+\href{https://doi.org/10.5281/zenodo.15628075}{doi:10.5281/zenodo.15628075}.
+\bibitem{clarke} E. Clarke, D. Kroening, N. Sharygina and K. Yorav.
+Predicate abstraction of ANSI-C programs using SAT.
+\emph{Formal Methods in System Design} 25, 105--127 (2004).
+\href{https://doi.org/10.1023/B:FORM.0000040025.89719.f3}{Journal version}.
+\bibitem{projectenum} M. Gebser, B. Kaufmann and T. Schaub.
+Solution enumeration for projected Boolean search problems.
+In \emph{Proceedings of CPAIOR}, 71--86 (2009).
+\href{https://doi.org/10.1007/978-3-642-01929-6_7}{Publisher version}.
+\bibitem{unrank} J.-M. Lagniez and E. Lonca.
+\texttt{decdnnf\_rs}: A framework for querying d-DNNF (tool paper).
+In \emph{SAT 2026}, article 38, 1--12 (2026).
+\href{https://doi.org/10.4230/LIPIcs.SAT.2026.38}{Conference paper}.
+\bibitem{minisat} N. Eén and N. Sörensson. An extensible SAT-solver.
+In \emph{Theory and Applications of Satisfiability Testing, SAT 2003},
+LNCS 2919, 502--518 (2004).
+\href{https://doi.org/10.1007/978-3-540-24605-3_37}{Publisher version}.
+\href{https://github.com/niklasso/minisat/releases/tag/releases/2.2.0}{Software release 2.2.0}.
+\bibitem{sunflowers} B.~P. Cavalar, M. Kumar and B. Rossman.
+Monotone circuit lower bounds from robust sunflowers.
+\emph{Algorithmica} 84, 3655--3685 (2022).
+\href{https://doi.org/10.1007/s00453-022-01000-3}{Journal version}.
+\href{https://arxiv.org/abs/2012.03883v2}{Author version with Theorem 3.23}.
+\bibitem{forcing} R.~H. M\"ohring, M. Skutella and F. Stork.
+\emph{Forcing Relations for AND/OR Precedence Constraints}.
+Report 646, Technische Universit\"at Berlin (1999).
+\href{https://depositonce.tu-berlin.de/handle/11303/15935}{Institutional copy}.
+\bibitem{ramsey} M. Lauria, P. Pudl\'ak, V. R\"odl and N. Thapen.
+The complexity of proving that a graph is Ramsey.
+\emph{Combinatorica} 37, 253--268 (2017).
+\href{https://doi.org/10.1007/s00493-015-3193-9}{doi:10.1007/s00493-015-3193-9}.
+\bibitem{chor} B. Chor and M. Sudan. A geometric approach to betweenness.
+\emph{SIAM Journal on Discrete Mathematics} 11, 511--523 (1998).
+\href{https://doi.org/10.1137/S0895480195296221}{doi:10.1137/S0895480195296221}.
+\bibitem{graphsat} M. Gebser, T. Janhunen and J. Rintanen. SAT modulo graphs: Acyclicity.
+In \emph{Proceedings of JELIA}, 137--151 (2014).
+\href{https://doi.org/10.1007/978-3-319-11558-0_10}{Publisher version}.
+\bibitem{temporal} M. Zavatteri, C. Combi, R. Rizzi and L. Vigan\`o.
+Hybrid SAT-based consistency checking algorithms for simple temporal networks
+with decisions. In \emph{TIME 2019}, article 16, 1--17 (2019).
+\href{https://doi.org/10.4230/LIPIcs.TIME.2019.16}{doi:10.4230/LIPIcs.TIME.2019.16}.
+\bibitem{dnnf} A. Darwiche. Compiling knowledge into decomposable negation normal form.
+In \emph{Proceedings of IJCAI}, 284--289 (1999).
+\href{https://ijcai.org/proceedings/1999/0042.pdf}{Conference paper}.
+\bibitem{bdmc} P. Ku\v{c}era and P. Savick\'y.
+Backdoor decomposable monotone circuits and their propagation complete
+encodings. \href{https://arxiv.org/abs/1811.09435v1}{arXiv:1811.09435v1}
+(2018), Corollary 3.2. Revised in \emph{AAAI} (2021) as
+\href{https://doi.org/10.1609/aaai.v35i5.16501}{Backdoor decomposable monotone circuits and propagation complete encodings}.
+\bibitem{expander} S. Bova, F. Capelli, S. Mengel and F. Slivovsky.
+A strongly exponential separation of DNNFs from CNF formulas.
+\href{https://arxiv.org/abs/1411.1995v3}{arXiv:1411.1995v3} (2015).
+\bibitem{width} A. Amarilli, F. Capelli, M. Monet and P. Senellart.
+Connecting knowledge compilation classes and width parameters.
+\emph{Theory of Computing Systems} 64, 861--914 (2020).
+\href{https://doi.org/10.1007/s00224-019-09930-2}{Journal version}.
+\href{https://doi.org/10.1007/s00224-020-09971-y}{Correction}.
+\bibitem{grohemarx} M. Grohe and D. Marx. On tree width, bramble size, and expansion.
+\emph{Journal of Combinatorial Theory, Series B} 99, 218--228 (2009).
+\href{https://doi.org/10.1016/j.jctb.2008.06.004}{doi:10.1016/j.jctb.2008.06.004}.
+\bibitem{preselective} G. Igelmund and F.~J. Radermacher. Algorithmic approaches to preselective
+strategies for stochastic scheduling problems. \emph{Networks} 13, 29--48 (1983).
+\href{https://doi.org/10.1002/net.3230130103}{doi:10.1002/net.3230130103}.
+\bibitem{domperm} M.~J. Green and D.~A. Cohen.
+Domain permutation reduction for constraint satisfaction problems.
+\emph{Artificial Intelligence} 172, 1094--1118 (2008).
+\href{https://doi.org/10.1016/j.artint.2007.12.001}{Publisher version}.
+\bibitem{maxclosed} P.~G. Jeavons and M.~C. Cooper.
+Tractable constraints on ordered domains. \emph{Artificial Intelligence}
+79, 327--339 (1995).
+\href{https://doi.org/10.1016/0004-3702(95)00107-7}{doi:10.1016/0004-3702(95)00107-7}.
+\bibitem{petke} J. Petke and P. Jeavons.
+\emph{The Order Encoding: From Tractable CSP to Tractable SAT}.
+University of Oxford, Department of Computer Science, report CS-RR-11-04 (2011).
+\href{https://www.cs.ox.ac.uk/files/4014/maxclosed_orderencoding_v16_TR.pdf}{Technical report}.
+\bibitem{assembly} L.~S. Homem de Mello and A.~C. Sanderson.
+Representations of assembly sequences.
+In \emph{Proceedings of IJCAI}, 1035--1040 (1989).
+\href{https://ijcai.org/proceedings/1989/0166.pdf}{Conference paper}.
+\bibitem{posetzeta} P. Kaski, J. Kohonen and T. Westerbäck.
+Fast Möbius inversion in semimodular lattices and ER-labelable posets.
+\emph{The Electronic Journal of Combinatorics} 23(3), P3.26 (2016).
+\href{https://doi.org/10.37236/5998}{Publisher version}.
+\bibitem{equivalence} G. Chu, M. Garcia de la Banda and P.~J. Stuckey.
+Automatically exploiting subproblem equivalence in constraint programming.
+In \emph{Proceedings of CPAIOR}, 71--86 (2010).
+\href{https://doi.org/10.1007/978-3-642-13520-0_10}{Conference paper}.
+\bibitem{projectionkeys} G. Chu, M. Garcia de la Banda and P.~J. Stuckey.
+Exploiting subproblem dominance in constraint programming.
+\emph{Constraints} 17, 1--38 (2012).
+\href{https://doi.org/10.1007/s10601-011-9112-9}{Journal version}.
+\bibitem{deuna} D. de Uña, G. Gange, P. Schachte and P.~J. Stuckey.
+Compiling CP subproblems to MDDs and d-DNNFs.
+\emph{Constraints} 24, 56--93 (2019).
+\href{https://doi.org/10.1007/s10601-018-9297-2}{doi:10.1007/s10601-018-9297-2}.
+\end{thebibliography}
+
+\clearpage
+\appendix
+\section{Compilation and witness recovery algorithms}\label{app:routines}
+
+\noindent\textbf{Compilation.} For the given banks, guards and port map,
+construct Boolean gates on the future port permissions.
+\begin{tabbing}
+\hspace{1.3em}\=\hspace{1.3em}\=\hspace{1.3em}\=\hspace{1.3em}\=\kill
+\textbf{for each} assignment \(\eta\) to the shared enables\\
+\>Form the branch tests \(B,p,q\) and partition the requests into \(K,L,R\).\\
+\>\textbf{for each} \(T\subseteq K\)\\
+\>\>Unroll the closures \(E(T),J(T)\) and form the effective tests in~\eqref{eq:effective}.\\
+\>Set \(A(\varnothing)=B\land\bigwedge_{v\in L\cup R}(\lambda_v(K)\land\rho_v(K))\).\\
+\>\textbf{for each} nonempty \(S\subseteq K\) in increasing order of size\\
+\>\>\textbf{for each} \(a\in S\)\\
+\>\>\>Let \(T=S\setminus\{a\}\). Store the parent term \(C_\eta(S,a)=A(T)\land H(T,a)\) from~\eqref{eq:transition}.\\
+\>\>Set \(A(S)=\bigvee_{a\in S}C_\eta(S,a)\).\\
+\>Save the branch root \(r_\eta=A(K)\), its partition and its parent terms.\\
+The decision root is \(\bigvee_\eta r_\eta\).
+\end{tabbing}
+
+\noindent\textbf{Witness recovery.} The inputs are the compiled index and
+a port domain \(D\).
+\begin{tabbing}
+\hspace{1.3em}\=\hspace{1.3em}\=\hspace{1.3em}\=\kill
+Evaluate the retained gates on \(D\). If the decision root is false, return infeasible.\\
+Choose a true branch \(\eta\), set \(S=K\), and start with an empty list of core requests.\\
+\textbf{while} \(S\ne\varnothing\)\\
+\>Choose any \(a\in S\) with \(C_\eta(S,a)=1\).\\
+\>Prepend \(a\) to the list and set \(S=S\setminus\{a\}\).\\
+Let \(a_1,\ldots,a_s\) be the resulting list. Choose the private enables by Lemma~\ref{lem:private}.\\
+Assign any common permitted value to each unused enable.\\
+For each gap \(i\), compute \(E_i=E(T_i)\) and \(J_i=J(U_i)\) with their insertion sequences.\\
+Set \(E_{-1}=J_{s+1}=\varnothing\) and start with an empty full order.\\
+\textbf{for} \(i=0,\ldots,s\)\\
+\>Append \(E_i\setminus E_{i-1}\) in the insertion order of \(E_i\).\\
+\>Append \(J_i\setminus J_{i+1}\) in reverse insertion order of \(J_i\).\\
+\>If \(i<s\), append \(a_{i+1}\).\\
+Return the order and enables.
+\end{tabbing}
+
+Equation~\eqref{eq:gap-sets} justifies both set differences. Under the
+realization hypothesis of Section~\ref{sec:opening}, write the tags at
+the returned enables and replay the original gates to obtain the visible
+word and internal signal values.
+\end{document}
